@@ -14,6 +14,10 @@ func (p Piece) validMove(startRow int, startCol int, rowDy int, colDx int, board
 	newRow := startRow + rowDy
 	newCol := startCol + colDx
 	fmt.Println("Board UUID", board.Uuid.String())
+	if board.CheckMate {
+		// the game is over
+		return false, nil
+	}
 	moveByCorrectPlayer, _ := board.moveByCorrectPlayer(p)
 	fmt.Println("Move by correct player", moveByCorrectPlayer)
 	if !moveByCorrectPlayer {
@@ -63,12 +67,14 @@ func (p *Piece) Move(startRow int, startCol int, rowDy int, colDx int, board *Bo
 	if validMove {
 		board.State[startRow][startCol] = Piece{CellType: Empty}
 		board.State[startRow+rowDy][startCol+colDx] = *p
+		board.promotePawns()
 	} else {
 		return false, *board, nil
 	}
 
-	board.CheckMate, board.Winner, _ = board.isCheckmate()
+	// switch turns first: checkmate is evaluated for the player who must move next
 	board.IsPlayer1Turn = !board.IsPlayer1Turn
+	board.CheckMate, board.Winner, _ = board.isCheckmate()
 
 	return true, *board, nil
 }
@@ -86,10 +92,19 @@ func (p Piece) hasKingInCheck(b Board, pieceRow int, pieceCol int) (bool, error)
 		rowDy = p1KingRow - pieceRow
 		colDx = p1KingCol - pieceCol
 	}
-	validForPiece, _ := b.moveIsValidForPiece(p, pieceRow, pieceCol, rowDy, colDx)
-	moveReachesEmptyCellOrOpponent, _ := b.moveReachesEmptyCellOrOpponent(p, pieceRow, pieceCol, rowDy, colDx)
+	if (isP1 && p2KingRow == -1) || (!isP1 && p1KingRow == -1) {
+		// the opponent's king isn't on the board
+		return false, nil
+	}
+	// evaluate in order and stop early: later checks index the board and assume earlier ones passed
+	if validForPiece, _ := b.moveIsValidForPiece(p, pieceRow, pieceCol, rowDy, colDx); !validForPiece {
+		return false, nil
+	}
+	if reaches, _ := b.moveReachesEmptyCellOrOpponent(p, pieceRow, pieceCol, rowDy, colDx); !reaches {
+		return false, nil
+	}
 	moveJumpsPiecesCorrectly, _ := b.moveJumpsPiecesCorrectly(p, pieceRow, pieceCol, rowDy, colDx)
-	return validForPiece && moveReachesEmptyCellOrOpponent && moveJumpsPiecesCorrectly, nil
+	return moveJumpsPiecesCorrectly, nil
 
 }
 
