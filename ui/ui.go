@@ -10,10 +10,20 @@ import (
 type CallbackMove func(RequestMove) (bool, BoardPosition, error)
 type CallbackFlip func(RequestFlip) (bool, BoardPosition, error)
 type CallbackInit func() (bool, BoardPosition, error)
+type CallbackComputer func(uuid string) (BoardPosition, error)
 
 type ResponseFlip struct {
 	Request       RequestFlip
 	BoardPosition BoardPosition
+}
+
+type RequestComputer struct {
+	UUID string `json:"uuid"`
+}
+
+type ResponseComputer struct {
+	BoardPosition BoardPosition
+	Error         string `json:"error,omitempty"`
 }
 
 type ResponseInit struct {
@@ -43,6 +53,7 @@ type BoardPosition struct {
 	UUID          string `json:"uuid"`
 	Checkmate     bool   `json:"checkmate"`
 	Winner        string `json:"winner"`
+	Stalemate     bool   `json:"stalemate"`
 
 	A1 string `json:"a1"`
 	B1 string `json:"b1"`
@@ -184,10 +195,24 @@ func handleMove(c echo.Context, cb CallbackMove) error {
 	return c.JSON(http.StatusOK, moveResponse)
 }
 
+func handleComputer(c echo.Context, cb CallbackComputer) error {
+	var cr RequestComputer
+	if err := c.Bind(&cr); err != nil {
+		return c.String(http.StatusBadRequest, "Bad Request")
+	}
+	newPosition, err := cb(cr.UUID)
+	if err != nil {
+		c.Logger().Error(err)
+		return c.JSON(http.StatusInternalServerError, &ResponseComputer{Error: err.Error()})
+	}
+	return c.JSON(http.StatusOK, &ResponseComputer{BoardPosition: newPosition})
+}
+
 func StartUI(
 	onMove CallbackMove,
 	onFlip CallbackFlip,
-	onInit CallbackInit) error {
+	onInit CallbackInit,
+	onComputer CallbackComputer) error {
 	// Create a new instance of Echo
 	e := echo.New()
 
@@ -219,6 +244,13 @@ func StartUI(
 		"/init",
 		func(c echo.Context) error {
 			return handleInit(c, onInit)
+		},
+	)
+
+	e.POST(
+		"/computer",
+		func(c echo.Context) error {
+			return handleComputer(c, onComputer)
 		},
 	)
 

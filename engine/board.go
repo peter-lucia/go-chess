@@ -20,6 +20,7 @@ func (b Board) createCopy() (Board, error) {
 	newBoard.BoardIsFlipped = b.BoardIsFlipped
 	newBoard.IsPlayer1Turn = b.IsPlayer1Turn
 	newBoard.CheckMate = b.CheckMate
+	newBoard.Winner = b.Winner
 	// Uuid should have a proper copy mechanism
 	newBoard.Uuid = b.Uuid
 	// board has non-primitive types so we can't copy directly
@@ -94,7 +95,6 @@ func (b Board) moveIsValidForPiece(p Piece, startRow int, startCol int, rowDy in
 		return false, nil
 	}
 
-	isP1, _ := p.isPlayer1()
 	switch p.CellType {
 	case P1Queen, P2Queen:
 		if math.Abs(float64(rowDy)) == math.Abs(float64(colDx)) { // diagonal
@@ -125,15 +125,12 @@ func (b Board) moveIsValidForPiece(p Piece, startRow int, startCol int, rowDy in
 			return true, nil
 		}
 	case P1Pawn, P2Pawn:
-		if isP1 && !b.BoardIsFlipped && rowDy == 1 && math.Abs(float64(colDx)) <= 1 {
+		dir := b.pawnDirection(p)
+		if rowDy == dir && math.Abs(float64(colDx)) <= 1 {
+			// one square forward, or one diagonal (capture rules are checked in moveReachesEmptyCellOrOpponent)
 			return true, nil
-		} else if isP1 && b.BoardIsFlipped && rowDy == -1 && math.Abs(float64(colDx)) <= 1 {
-			return true, nil
-		} else if !isP1 && !b.BoardIsFlipped && rowDy == -1 && math.Abs(float64(colDx)) <= 1 {
-			return true, nil
-		} else if !isP1 && b.BoardIsFlipped && rowDy == 1 && math.Abs(float64(colDx)) <= 1 {
-			return true, nil
-		} else if math.Abs(float64(rowDy)) == 2 && (startRow == 1 || startRow == 6) {
+		} else if rowDy == 2*dir && colDx == 0 && startRow == b.pawnStartRow(p) {
+			// two squares straight forward, only from the pawn's starting row
 			return true, nil
 		}
 	}
@@ -253,63 +250,67 @@ func (b *Board) GetPositionsOfKings() (int, int, int, int, error) {
 
 }
 
+func (b Board) isLegalMove(p Piece, startRow int, startCol int, rowDy int, colDx int) (bool, error) {
+	/*
+		Returns true if the move obeys the piece's movement rules and doesn't leave the
+		moving player's own king in check. Does not check whose turn it is.
+	*/
+	if p.CellType == Empty || (rowDy == 0 && colDx == 0) {
+		return false, nil
+	}
+	if ok, _ := b.moveIsWithinBoardBounds(startRow+rowDy, startCol+colDx); !ok {
+		return false, nil
+	}
+	if ok, _ := b.moveIsValidForPiece(p, startRow, startCol, rowDy, colDx); !ok {
+		return false, nil
+	}
+	if ok, _ := b.moveReachesEmptyCellOrOpponent(p, startRow, startCol, rowDy, colDx); !ok {
+		return false, nil
+	}
+	if ok, _ := b.moveJumpsPiecesCorrectly(p, startRow, startCol, rowDy, colDx); !ok {
+		return false, nil
+	}
+	if selfCheck, _ := b.movePutsMovingPlayersKingInCheck(p, startRow, startCol, rowDy, colDx); selfCheck {
+		return false, nil
+	}
+	return true, nil
+}
+
 func (b Board) isCheckmate() (bool, string, error) {
+	/*
+		Returns true if the player whose turn it is (b.IsPlayer1Turn) is in check
+		and has no legal move: no king escape, no block, and no capture of the checking piece.
+	*/
 	p1KingInCheck, p2KingInCheck, err := b.isEitherKingInCheck()
 	if err != nil {
 		return false, "none", err
 	}
 
-	if !p1KingInCheck && !p2KingInCheck {
+	defenderIsP1 := b.IsPlayer1Turn
+	possibleWinner := "Player 1"
+	if defenderIsP1 {
+		possibleWinner = "Player 2"
+	}
+	if (defenderIsP1 && !p1KingInCheck) || (!defenderIsP1 && !p2KingInCheck) {
 		return false, "none", nil
 	}
 
-	// if king is in check, he must have at least one move that doesn't put him in check
-	// check all 8 possible moves for the king to see if they are valid
-	p1KingRow, p1KingCol, p2KingRow, p2KingCol, err := b.GetPositionsOfKings()
-
-	fmt.Println("P1KingRow", p1KingRow, "P1KingCol", p1KingCol)
-	fmt.Println("P2KingRow", p2KingRow, "P2KingCol", p2KingCol)
-
-	kingPiece := b.State[p1KingRow][p1KingCol]
-	possibleWinner := "Player 2"
-
-	kingRow := p1KingRow
-	kingCol := p1KingCol
-	if p2KingInCheck {
-		kingPiece = b.State[p2KingRow][p2KingCol]
-		possibleWinner = "Player 1"
-		kingRow = p2KingRow
-		kingCol = p2KingCol
-	}
-	kingPieceIsP1, _ := kingPiece.isPlayer1()
-	fmt.Println("KingPiece is Player 1?", kingPieceIsP1)
-
-	// TODO: check if any other piece can get in the way of putting the king in check without causing another check
-	// TODO: check if any other piece can kill the opponent's piece putting the king in check without causing another check
-
-	// If no other piece can intervene, check if the king can move
-	for colDx := -1; colDx <= 1; colDx++ {
-		for rowDy := -1; rowDy <= 1; rowDy++ {
-			if colDx == 0 && rowDy == 0 {
+	// Try every move of every defending piece; any legal move gets the king out of check.
+	for row := range b.State {
+		for col, p := range b.State[row] {
+			if p.CellType == Empty {
 				continue
 			}
-			bTemp, _ := b.createCopy()
-
-			moveValidForPiece, _ := bTemp.moveIsValidForPiece(kingPiece, kingRow, kingCol, rowDy, colDx)
-			if !moveValidForPiece {
+			if isP1, _ := p.isPlayer1(); isP1 != defenderIsP1 {
 				continue
 			}
-
-			moveToValidPosition, _ := bTemp.moveReachesEmptyCellOrOpponent(kingPiece, kingRow, kingCol, rowDy, colDx)
-			if !moveToValidPosition {
-				continue
+			for destRow := range b.State {
+				for destCol := range b.State[destRow] {
+					if legal, _ := b.isLegalMove(p, row, col, destRow-row, destCol-col); legal {
+						return false, "none", nil
+					}
+				}
 			}
-			putsKingInCheck, _ := bTemp.movePutsMovingPlayersKingInCheck(kingPiece, kingRow, kingCol, rowDy, colDx)
-			if !putsKingInCheck {
-				return false, "none", nil
-
-			}
-
 		}
 	}
 
@@ -359,18 +360,48 @@ func (b Board) moveByCorrectPlayer(p Piece) (bool, error) {
 	return (b.IsPlayer1Turn && isP1) || (!b.IsPlayer1Turn && !isP1), nil
 }
 
-func (b *Board) convertPawns(convertToCellType Cell) (bool, error) {
-	for col := range b.State[0] {
-		if b.State[0][col].CellType == P2Pawn {
-			b.State[0][col].CellType = convertToCellType
+func (b Board) pawnDirection(p Piece) int {
+	// row direction a pawn moves forward in: +1 or -1, depending on its owner and the board orientation
+	isP1, _ := p.isPlayer1()
+	dir := 1
+	if !isP1 {
+		dir = -1
+	}
+	if b.BoardIsFlipped {
+		dir = -dir
+	}
+	return dir
+}
+
+func (b Board) pawnStartRow(p Piece) int {
+	if b.pawnDirection(p) == 1 {
+		return 1
+	}
+	return len(b.State) - 2
+}
+
+func (b Board) pawnPromotionRow(p Piece) int {
+	if b.pawnDirection(p) == 1 {
+		return len(b.State) - 1
+	}
+	return 0
+}
+
+func (b *Board) promotePawns() {
+	// Promote any pawn on its last rank to a queen of the same colour
+	for _, row := range []int{0, len(b.State) - 1} {
+		for col, p := range b.State[row] {
+			if p.CellType != P1Pawn && p.CellType != P2Pawn {
+				continue
+			}
+			if b.pawnPromotionRow(p) != row {
+				continue
+			}
+			if p.CellType == P1Pawn {
+				b.State[row][col].CellType = P1Queen
+			} else {
+				b.State[row][col].CellType = P2Queen
+			}
 		}
 	}
-
-	for col := range b.State[7] {
-		if b.State[7][col].CellType == P1Pawn {
-			b.State[7][col].CellType = convertToCellType
-		}
-	}
-	return true, nil
-
 }
