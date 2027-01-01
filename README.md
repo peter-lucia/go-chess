@@ -24,7 +24,7 @@ Open a browser to [http://localhost:8080](http://localhost:8080) to play!
 ### Playing against the computer
 
 Choose a side from the menu and press **New Game**. Moves come from the
-[chess-cutoff](../chess-cutoff) engine, which should sit next to this folder and
+`chess-cutoff` engine, which should sit next to this folder and
 be built with `cargo build --release`.
 
 | setting | default | |
