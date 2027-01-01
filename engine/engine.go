@@ -79,6 +79,10 @@ func NewBoard() (Board, error) {
 		}
 	}
 
+	board.Castling = CastlingRights{true, true, true, true}
+	board.StartFEN = board.FEN()
+	board.history = []string{board.positionKey()}
+
 	return board, nil
 
 }

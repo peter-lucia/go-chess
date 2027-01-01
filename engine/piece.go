@@ -14,7 +14,7 @@ func (p Piece) validMove(startRow int, startCol int, rowDy int, colDx int, board
 	newRow := startRow + rowDy
 	newCol := startCol + colDx
 	fmt.Println("Board UUID", board.Uuid.String())
-	if board.CheckMate {
+	if board.CheckMate || board.Draw != "" {
 		// the game is over
 		return false, nil
 	}
@@ -27,6 +27,11 @@ func (p Piece) validMove(startRow int, startCol int, rowDy int, colDx int, board
 	fmt.Println("Move within bounds", moveWithinBounds)
 	if !moveWithinBounds {
 		return false, nil
+	}
+	if isCastlingAttempt(p, rowDy, colDx) {
+		canCastle := board.canCastle(p, startRow, startCol, colDx)
+		fmt.Println("Can castle", canCastle)
+		return canCastle, nil
 	}
 	moveValidForPiece, _ := board.moveIsValidForPiece(p, startRow, startCol, rowDy, colDx)
 	fmt.Println("Move valid for piece", moveValidForPiece)
@@ -64,18 +69,10 @@ func (p *Piece) Move(startRow int, startCol int, rowDy int, colDx int, board *Bo
 		return false, *board, err
 	}
 
-	if validMove {
-		board.State[startRow][startCol] = Piece{CellType: Empty}
-		board.State[startRow+rowDy][startCol+colDx] = *p
-		board.promotePawns()
-	} else {
+	if !validMove {
 		return false, *board, nil
 	}
-
-	// switch turns first: checkmate is evaluated for the player who must move next
-	board.IsPlayer1Turn = !board.IsPlayer1Turn
-	board.CheckMate, board.Winner, _ = board.isCheckmate()
-
+	board.play(*p, startRow, startCol, rowDy, colDx, 'q')
 	return true, *board, nil
 }
 

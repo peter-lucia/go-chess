@@ -53,7 +53,8 @@ type BoardPosition struct {
 	UUID          string `json:"uuid"`
 	Checkmate     bool   `json:"checkmate"`
 	Winner        string `json:"winner"`
-	Stalemate     bool   `json:"stalemate"`
+	Draw          string `json:"draw"`
+	Flipped       bool   `json:"flipped"`
 
 	A1 string `json:"a1"`
 	B1 string `json:"b1"`

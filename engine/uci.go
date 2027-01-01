@@ -11,9 +11,25 @@ var fenLetters = map[Cell]byte{
 }
 
 // FEN describes the position in the notation chess engines read, whichever way
-// the board is turned. Castling and en passant are always "-" because this game
-// doesn't support them, so an engine won't play them either.
+// the board is turned.
 func (b Board) FEN() string {
+	return fmt.Sprintf("%s %d %d", b.positionKey(), b.HalfmoveClock, 1+len(b.Moves)/2)
+}
+
+// UCIPosition describes the whole game so far, so an engine can see repetitions.
+func (b Board) UCIPosition() string {
+	if b.StartFEN == "" {
+		return "fen " + b.FEN()
+	}
+	position := "fen " + b.StartFEN
+	if len(b.Moves) > 0 {
+		position += " moves " + strings.Join(b.Moves, " ")
+	}
+	return position
+}
+
+// positionKey is the part of the FEN that must match for a position to count as repeated.
+func (b Board) positionKey() string {
 	var sb strings.Builder
 	for rank := 7; rank >= 0; rank-- {
 		empty := 0
@@ -37,12 +53,14 @@ func (b Board) FEN() string {
 			sb.WriteByte('/')
 		}
 	}
+	turn, enPassant := "b", "-"
 	if b.IsPlayer1Turn {
-		sb.WriteString(" w - - 0 1")
-	} else {
-		sb.WriteString(" b - - 0 1")
+		turn = "w"
 	}
-	return sb.String()
+	if b.EnPassant != "" {
+		enPassant = b.EnPassant
+	}
+	return fmt.Sprintf("%s %s %s %s", sb.String(), turn, b.Castling, enPassant)
 }
 
 // PlayUCI plays an engine move such as "e2e4" or "e7e8q".
@@ -60,56 +78,30 @@ func (b *Board) PlayUCI(move string) error {
 	fromRow, fromCol := b.orient(fromRank, fromFile)
 	toRow, toCol := b.orient(toRank, toFile)
 
+	promotion := byte('q')
+	if len(move) == 5 {
+		promotion = move[4]
+		if !strings.ContainsRune("qrbn", rune(promotion)) {
+			return fmt.Errorf("unreadable promotion %q", move)
+		}
+	}
+
 	p := b.State[fromRow][fromCol]
-	success, _, err := p.Move(fromRow, fromCol, toRow-fromRow, toCol-fromCol, b)
+	valid, err := p.validMove(fromRow, fromCol, toRow-fromRow, toCol-fromCol, b)
 	if err != nil {
 		return err
 	}
-	if !success {
+	if !valid {
 		return fmt.Errorf("illegal move %q", move)
 	}
-
-	// Move always promotes to a queen; swap it if the engine chose another piece.
-	if len(move) == 5 && move[4] != 'q' {
-		isP1, _ := p.isPlayer1()
-		choices := map[byte]Cell{'r': P2Rook, 'b': P2Bishop, 'n': P2Horse}
-		if isP1 {
-			choices = map[byte]Cell{'r': P1Rook, 'b': P1Bishop, 'n': P1Horse}
-		}
-		piece, ok := choices[move[4]]
-		if !ok {
-			return fmt.Errorf("unreadable promotion %q", move)
-		}
-		b.State[toRow][toCol] = Piece{CellType: piece}
-		b.CheckMate, b.Winner, _ = b.isCheckmate()
-	}
+	b.play(p, fromRow, fromCol, toRow-fromRow, toCol-fromCol, promotion)
 	return nil
 }
 
-// IsStalemate reports whether the player to move has no legal move but isn't in check.
-func (b Board) IsStalemate() bool {
-	p1InCheck, p2InCheck, _ := b.isEitherKingInCheck()
-	if (b.IsPlayer1Turn && p1InCheck) || (!b.IsPlayer1Turn && p2InCheck) {
-		return false
-	}
-	for row := range b.State {
-		for col, p := range b.State[row] {
-			if p.CellType == Empty {
-				continue
-			}
-			if mine, _ := b.moveByCorrectPlayer(p); !mine {
-				continue
-			}
-			for destRow := range b.State {
-				for destCol := range b.State[destRow] {
-					if legal, _ := b.isLegalMove(p, row, col, destRow-row, destCol-col); legal {
-						return false
-					}
-				}
-			}
-		}
-	}
-	return true
+// squareName is the real name of a square, such as "e4", whichever way the board is turned.
+func (b Board) squareName(row int, col int) string {
+	rank, file := b.orient(row, col)
+	return string([]byte{byte('a' + file), byte('1' + rank)})
 }
 
 // orient converts between real chess squares and the board as shown, which is

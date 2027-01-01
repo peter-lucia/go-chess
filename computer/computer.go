@@ -24,11 +24,12 @@ func setting(name string, fallback string) string {
 	return fallback
 }
 
-// BestMove returns the engine's move for a position, such as "e7e5".
+// BestMove returns the engine's move, such as "e7e5", for a position in UCI form:
+// "fen <FEN>", optionally followed by " moves e2e4 ...".
 //
 // CHESS_ENGINE, CHESS_NETWORK and CHESS_MOVETIME (e.g. "200ms") override the
 // defaults.
-func BestMove(fen string) (string, error) {
+func BestMove(position string) (string, error) {
 	engine := setting("CHESS_ENGINE", defaultEngine)
 	network := setting("CHESS_NETWORK", defaultNetwork)
 	moveTime := defaultTime
@@ -68,7 +69,7 @@ func BestMove(fen string) (string, error) {
 	} else {
 		fmt.Println("Trained network not found, so the computer will play much weaker:", err)
 	}
-	fmt.Fprintf(stdin, "position fen %s\ngo movetime %d\n", fen, moveTime.Milliseconds())
+	fmt.Fprintf(stdin, "position %s\ngo movetime %d\n", position, moveTime.Milliseconds())
 
 	lines := bufio.NewScanner(stdout)
 	for lines.Scan() {

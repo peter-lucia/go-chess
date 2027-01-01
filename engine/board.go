@@ -13,6 +13,13 @@ type Board struct {
 	CheckMate      bool
 	Winner         string
 	Uuid           uuid.UUID
+	Castling       CastlingRights
+	EnPassant      string   // square a pawn can capture en passant on, such as "e3", or ""
+	HalfmoveClock  int      // half-moves since the last capture or pawn move
+	Draw           string   // why the game is drawn, or "" if it isn't
+	StartFEN       string   // position the game began from
+	Moves          []string // every move since StartFEN, such as "e2e4"
+	history        []string // positions since the last irreversible move
 }
 
 func (b Board) createCopy() (Board, error) {
@@ -23,6 +30,13 @@ func (b Board) createCopy() (Board, error) {
 	newBoard.Winner = b.Winner
 	// Uuid should have a proper copy mechanism
 	newBoard.Uuid = b.Uuid
+	newBoard.Castling = b.Castling
+	newBoard.EnPassant = b.EnPassant
+	newBoard.HalfmoveClock = b.HalfmoveClock
+	newBoard.Draw = b.Draw
+	newBoard.StartFEN = b.StartFEN
+	newBoard.Moves = b.Moves
+	newBoard.history = b.history
 	// board has non-primitive types so we can't copy directly
 	for row, _ := range b.State {
 		for col, p := range b.State[row] {
@@ -170,8 +184,8 @@ func (b Board) moveReachesEmptyCellOrOpponent(p Piece, startRow int, startCol in
 			return false, nil
 		}
 	} else if (p.CellType == P1Pawn || p.CellType == P2Pawn) && math.Abs(float64(colDx)) > 0 {
-		// pawns cannot go diagonally to an empty space
-		return false, nil
+		// pawns cannot go diagonally to an empty space, except to capture en passant
+		return b.EnPassant != "" && b.squareName(newRow, newCol) == b.EnPassant, nil
 	}
 
 	return true, nil
@@ -261,6 +275,9 @@ func (b Board) isLegalMove(p Piece, startRow int, startCol int, rowDy int, colDx
 	if ok, _ := b.moveIsWithinBoardBounds(startRow+rowDy, startCol+colDx); !ok {
 		return false, nil
 	}
+	if isCastlingAttempt(p, rowDy, colDx) {
+		return b.canCastle(p, startRow, startCol, colDx), nil
+	}
 	if ok, _ := b.moveIsValidForPiece(p, startRow, startCol, rowDy, colDx); !ok {
 		return false, nil
 	}
@@ -319,13 +336,6 @@ func (b Board) isCheckmate() (bool, string, error) {
 
 }
 
-func (b Board) isStalemate() (bool, error) {
-	// TODO: if king is not in check, but is the only piece left, he must be able to move somewhere
-	// 		without being put in check
-
-	return false, nil
-}
-
 func (b Board) movePutsMovingPlayersKingInCheck(p Piece, startRow int, startCol int, rowDy int, colDx int) (bool, error) {
 	/*
 		Returns true if the move would put the moving player's king in check, false otherwise
@@ -333,8 +343,7 @@ func (b Board) movePutsMovingPlayersKingInCheck(p Piece, startRow int, startCol 
 
 	isP1, _ := p.isPlayer1()
 	tempB, _ := b.createCopy()
-	tempB.State[startRow][startCol] = Piece{CellType: Empty}
-	tempB.State[startRow+rowDy][startCol+colDx] = Piece{CellType: p.CellType}
+	tempB.movePieces(p, startRow, startCol, rowDy, colDx)
 	p1InCheck, p2InCheck, _ := tempB.isEitherKingInCheck()
 
 	if p1InCheck && isP1 {

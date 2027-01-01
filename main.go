@@ -178,7 +178,8 @@ func translateToUIBoardPosition(engineBoardPosition engine.Board) (ui.BoardPosit
 	uiBoard.IsPlayer1Turn = engineBoardPosition.IsPlayer1Turn
 	uiBoard.Checkmate = engineBoardPosition.CheckMate
 	uiBoard.Winner = engineBoardPosition.Winner
-	uiBoard.Stalemate = engineBoardPosition.IsStalemate()
+	uiBoard.Draw = engineBoardPosition.Draw
+	uiBoard.Flipped = engineBoardPosition.BoardIsFlipped
 	uiBoard.A8, _ = convertToUIPiece(engineBoardPosition.State[7][0])
 	uiBoard.B8, _ = convertToUIPiece(engineBoardPosition.State[7][1])
 	uiBoard.C8, _ = convertToUIPiece(engineBoardPosition.State[7][2])
@@ -319,15 +320,15 @@ func handleComputer(uuid string) (ui.BoardPosition, error) {
 		gamesLock.Unlock()
 		return ui.BoardPosition{}, errors.New("cannot find game")
 	}
-	if board.CheckMate || board.IsStalemate() {
+	if board.CheckMate || board.Draw != "" {
 		defer gamesLock.Unlock()
 		return translateToUIBoardPosition(*board)
 	}
-	fen := board.FEN()
+	position := board.UCIPosition()
 	gamesLock.Unlock()
 
 	// don't hold the lock while the engine thinks
-	move, err := computer.BestMove(fen)
+	move, err := computer.BestMove(position)
 	if err != nil {
 		return ui.BoardPosition{}, err
 	}
@@ -335,7 +336,7 @@ func handleComputer(uuid string) (ui.BoardPosition, error) {
 	gamesLock.Lock()
 	defer gamesLock.Unlock()
 	board = gameLookup[uuid]
-	if board.FEN() != fen {
+	if board.UCIPosition() != position {
 		return ui.BoardPosition{}, errors.New("the position changed while the computer was thinking")
 	}
 	if err := board.PlayUCI(move); err != nil {
