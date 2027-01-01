@@ -59,6 +59,16 @@ button:hover {
     align-items: center;
 }
 
+#opponent {
+    margin: 20px 8px 0 0;
+    padding: 14px 8px;
+    border: none;
+    border-radius: 8px;
+    font-size: 16px;
+    background-color: #f0d9b5;
+    color: #404040;
+}
+
 /* Specific styles for each button */
 #startBtn {
     margin-top: 20px;

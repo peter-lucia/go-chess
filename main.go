@@ -3,12 +3,17 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/peter-lucia/go-chess/computer"
 	"github.com/peter-lucia/go-chess/engine"
 	"github.com/peter-lucia/go-chess/ui"
+	"sync"
 )
 
 // map UUID to a board object pointer
 var gameLookup = make(map[string]*engine.Board)
+
+// guards gameLookup and its boards: web requests run at the same time
+var gamesLock sync.Mutex
 
 func convertToUIPiece(piece engine.Piece) (string, error) {
 	// {wR wN wB wQ wK wB wN wR wP wP wP wP wP wP wP wP ... bP bP bP bP bP bP bP bP bR bN bB bQ bK bB bN bR}
@@ -173,6 +178,7 @@ func translateToUIBoardPosition(engineBoardPosition engine.Board) (ui.BoardPosit
 	uiBoard.IsPlayer1Turn = engineBoardPosition.IsPlayer1Turn
 	uiBoard.Checkmate = engineBoardPosition.CheckMate
 	uiBoard.Winner = engineBoardPosition.Winner
+	uiBoard.Stalemate = engineBoardPosition.IsStalemate()
 	uiBoard.A8, _ = convertToUIPiece(engineBoardPosition.State[7][0])
 	uiBoard.B8, _ = convertToUIPiece(engineBoardPosition.State[7][1])
 	uiBoard.C8, _ = convertToUIPiece(engineBoardPosition.State[7][2])
@@ -250,6 +256,8 @@ func translateToUIBoardPosition(engineBoardPosition engine.Board) (ui.BoardPosit
 }
 
 func handleFlip(mr ui.RequestFlip) (bool, ui.BoardPosition, error) {
+	gamesLock.Lock()
+	defer gamesLock.Unlock()
 	engineBoardPosition, _ := translateToEngineBoardPosition(mr.CurrentBoardPosition)
 
 	engineBoardPosition, _ = engine.FlipBoard(engineBoardPosition)
@@ -260,6 +268,8 @@ func handleFlip(mr ui.RequestFlip) (bool, ui.BoardPosition, error) {
 }
 
 func handleInit() (bool, ui.BoardPosition, error) {
+	gamesLock.Lock()
+	defer gamesLock.Unlock()
 	engineNewBoardPosition, _ := engine.NewBoard()
 	gameLookup[engineNewBoardPosition.Uuid.String()] = &engineNewBoardPosition
 	uiNewBoardPosition, _ := translateToUIBoardPosition(engineNewBoardPosition)
@@ -271,6 +281,8 @@ func handleMove(mr ui.RequestMove) (bool, ui.BoardPosition, error) {
 	// Returns true, new board detail, nil if the move was successful
 	// returns false, new board detail, nil if the move was a failure
 	// returns an error if there was a problem with the move
+	gamesLock.Lock()
+	defer gamesLock.Unlock()
 	engineOldBoardPosition, found := gameLookup[mr.OldBoardPosition.UUID]
 	if !found {
 		return false, mr.OldBoardPosition, errors.New("cannot find game")
@@ -299,9 +311,42 @@ func handleMove(mr ui.RequestMove) (bool, ui.BoardPosition, error) {
 	return true, uiNewBoardPosition, nil
 }
 
+func handleComputer(uuid string) (ui.BoardPosition, error) {
+	// Plays the computer's move for whichever side is to move
+	gamesLock.Lock()
+	board, found := gameLookup[uuid]
+	if !found {
+		gamesLock.Unlock()
+		return ui.BoardPosition{}, errors.New("cannot find game")
+	}
+	if board.CheckMate || board.IsStalemate() {
+		defer gamesLock.Unlock()
+		return translateToUIBoardPosition(*board)
+	}
+	fen := board.FEN()
+	gamesLock.Unlock()
+
+	// don't hold the lock while the engine thinks
+	move, err := computer.BestMove(fen)
+	if err != nil {
+		return ui.BoardPosition{}, err
+	}
+
+	gamesLock.Lock()
+	defer gamesLock.Unlock()
+	board = gameLookup[uuid]
+	if board.FEN() != fen {
+		return ui.BoardPosition{}, errors.New("the position changed while the computer was thinking")
+	}
+	if err := board.PlayUCI(move); err != nil {
+		return ui.BoardPosition{}, err
+	}
+	return translateToUIBoardPosition(*board)
+}
+
 func main() {
 	fmt.Println("Let's play chess!")
 
-	_ = ui.StartUI(handleMove, handleFlip, handleInit)
+	_ = ui.StartUI(handleMove, handleFlip, handleInit, handleComputer)
 
 }
