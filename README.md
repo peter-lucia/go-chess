@@ -33,14 +33,20 @@ be built with `cargo build --release`.
 | `CHESS_ENGINE` | `../chess-cutoff/target/release/chess-cutoff` | any UCI engine |
 | `CHESS_NETWORK` | `../chess-cutoff/runs/main/seed2/deep-tolerant4.nnue` | trained network |
 
-For example, `CHESS_MOVETIME=10ms make run` for an easier game. Castling and en
-passant aren't supported, by you or the computer.
+For example, `CHESS_MOVETIME=10ms make run` for an easier game.
+
+### Rules
+
+To castle, drag the king two squares towards the rook. Pawns always promote to a
+queen for you; the computer may choose another piece. The game ends by itself on
+checkmate, stalemate, threefold repetition, the 50-move rule, or when neither
+side has enough pieces to give checkmate.
 
 ### TODO
 
 - [ ] Convert Pawns To Selection
 - [ ] Robust Checkmate Detection
-- [ ] Stalemate detection
+- [x] Stalemate detection
 - [ ] Save game state
 - [ ] Export game state
 - [ ] Settable move timers

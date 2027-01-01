@@ -16,11 +16,11 @@ function computerToMove() {
 function showPosition(pos) {
     UUID = pos["uuid"]
     IsPlayer1Turn = pos["isPlayer1Turn"]
-    gameOver = pos["checkmate"] || pos["stalemate"]
+    gameOver = pos["checkmate"] || pos["draw"] !== ""
     if (pos["checkmate"]) {
         setStatus("Checkmate! " + (pos["winner"] === "Player 1" ? "White" : "Black") + " wins!")
-    } else if (pos["stalemate"]) {
-        setStatus("Stalemate! It's a draw.")
+    } else if (pos["draw"]) {
+        setStatus("Draw: " + pos["draw"])
     } else {
         setStatus(IsPlayer1Turn ? "White's turn!" : "Black's turn!")
     }
@@ -32,6 +32,14 @@ function showPosition(pos) {
         }
     }
     board.position(p, false)
+    labelSquares(pos["flipped"])
+}
+
+// The server turns the pieces round, not the board itself, so relabel the edges to match
+function labelSquares(flipped) {
+    const files = flipped ? "hgfedcba" : "abcdefgh"
+    $("#board1 [class*=alpha-]").each((i, el) => { el.textContent = files[i] })
+    $("#board1 [class*=numeric-]").each((i, el) => { el.textContent = flipped ? i + 1 : 8 - i })
 }
 
 async function send(url, body) {
